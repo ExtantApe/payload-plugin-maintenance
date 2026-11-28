@@ -26,7 +26,11 @@ Limits:
 
 **On its own:** Maintenance needs only Payload and a Next.js proxy. It adds one global and a gate, and reads the switch over your site's own API.
 
+**Needs:** Payload `^3.80.0` as a peer dependency. No other EXTANT APE plugin is required.
+
 **Works with:** any plugin, since it doesn't touch their collections or routes. The admin and API stay open while the site is closed, so other plugins' webhooks and scheduled jobs keep running. Nothing in it is built for one plugin in particular.
+
+**Color Theory:** none yet. The maintenance page takes its colors from the `theme` option, with fixed defaults. Nothing reads Color Theory's tokens for it.
 
 **Family:** Maintenance has no family on purpose: it sits beside every plugin. The families are a working draft, and Fulfillment is due to be split.
 
