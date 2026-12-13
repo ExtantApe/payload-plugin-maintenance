@@ -30,7 +30,7 @@ Limits:
 
 **Works with:** any plugin, since it doesn't touch their collections or routes. The admin and API stay open while the site is closed, so other plugins' webhooks and scheduled jobs keep running. Nothing in it is built for one plugin in particular.
 
-**Color Theory:** none yet. The maintenance page takes its colors from the `theme` option, with fixed defaults. Nothing reads Color Theory's tokens for it.
+**Color Theory:** the maintenance page is a standalone page and never loads your stylesheet, so it can't read `--palette-*`. It takes its colors from the `theme` option, with fixed defaults. To use your Color Theory theme, pass `pageColors(theme)` from `@extantape/payload-plugin-color-theory/core` as the `theme` option (or as `renderPage(content, pageColors(theme))`). That gives plain hex values for light and dark. The two plugins haven't been run together yet; the helper's output matches this option's shape and is tested on the Color Theory side.
 
 **Family:** Maintenance has no family on purpose: it sits beside every plugin. The families are a working draft, and Fulfillment is due to be split.
 
