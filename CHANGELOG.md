@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Security release: no. Host action: none. Documentation only.** The README now says how to use Color Theory's `pageColors(theme)` as the page's `theme`. Not tested: the two plugins together.
+
 ## 0.3.0 (2026-11-27)
 
 - **Breaking change:** the gate reads the switch from a configured site address: the new `origin` option, then the `SITE_MAINTENANCE_ORIGIN` environment variable, then on Vercel `VERCEL_PROJECT_PRODUCTION_URL` (production) or `VERCEL_URL` (elsewhere, and in production when `VERCEL_PROJECT_PRODUCTION_URL` is absent).
