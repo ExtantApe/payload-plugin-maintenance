@@ -111,6 +111,19 @@ describe('the gate', () => {
     expect(await maintenanceGate({ read: reader({ enabled: true }), env: { SITE_MAINTENANCE: 'on' }, envVar: false })(req('/', {}))).not.toBeNull()
   })
 
+  it('opens every path when adminRoute is empty or "/", even when the switch or the environment says closed', async () => {
+    for (const adminRoute of ['', '/']) {
+      const gate = maintenanceGate({ read: reader({ enabled: true }), env: {}, adminRoute })
+      for (const path of ['/', '/en/about', '/shop/a/b']) expect(await gate(req(path))).toBeNull()
+
+      const forced = maintenanceGate({ read: reader({ enabled: true }), env: { SITE_MAINTENANCE: 'on' }, adminRoute })
+      for (const path of ['/', '/en/about']) expect(await forced(req(path))).toBeNull()
+    }
+
+    const control = maintenanceGate({ read: reader({ enabled: true }), env: {}, adminRoute: '/admin' })
+    expect((await control(req('/en/about')))?.status).toBe(503)
+  })
+
   it('stays open when off, and when the switch has never been readable', async () => {
     expect(await maintenanceGate({ read: reader({ enabled: false }), env: {} })(req('/'))).toBeNull()
     expect(await maintenanceGate({ read: reader(null), env: {} })(req('/'))).toBeNull()

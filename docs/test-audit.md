@@ -2,6 +2,15 @@
 
 Newest first.
 
+## 2026-12-13: 14-day check
+
+Suite: 24 tests before, 25 after (`npx vitest run`), and the typecheck passes.
+
+- Changes since 2026-11-27: two doc comments in `src/gate.ts`, the 0.3.0 changelog and decisions entries (covered by the entry below), the release workflow, `RELEASING.md`, the README and package metadata. There are no behavior changes.
+- **Production falls back to the deployment's address when the production domain is absent:** already covered by "comes from the option, then SITE_MAINTENANCE_ORIGIN, then the Vercel system values".
+- **Gap added:** `adminRoute` set to `''` or `'/'` opens every path, as the option's comment says, even with the switch on and with `SITE_MAINTENANCE=on`. Now covered by "opens every path when adminRoute is empty or "/", even when the switch or the environment says closed", with a control case where `/admin` still closes the site. The test was drafted by Codex, and a session read the diff.
+- Gaps skipped: the workflows (CI configuration, checked when they run).
+
 ## 2026-11-27: the configured site address
 
 Suite: 12 tests before, 24 after (`npm test`, run twice). Run against the 0.2.0 `src/gate.ts`, 11 of the 12 new tests fail; the same-address redirect test passes on both, and guards against losing that. The `apiRoute` and startup-log tests also fail against the first version of this change, before those two checks were added.
