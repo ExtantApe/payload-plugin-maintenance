@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { maintenance, maintenanceGlobal, renderPage } from '../src/index.js'
+import { adminUsersOnly, DEFAULT_CONTENT, DEFAULT_SLUG, maintenance, maintenanceGlobal, renderPage } from '../src/index.js'
 import { envOverride, maintenanceGate, type MaintenanceState } from '../src/gate.js'
 
 const ORIGIN = 'https://site.example'
@@ -358,5 +358,267 @@ describe('the address the gate reads from', () => {
       expect(hits).toBe(4)
       expect(String(logged.mock.calls[0]![0])).toContain('redirected more than 3 times')
     })
+  })
+})
+
+describe('the page: more cases (test audit 2026-12-20)', () => {
+  it('shows the plain default words for blank fields, and trims the ones it is given', () => {
+    const blank = renderPage({ heading: '   ', message: '\n \n', brand: '  ', backAround: ' ' })
+    expect(blank).toContain(DEFAULT_CONTENT.heading)
+    expect(blank).toContain(DEFAULT_CONTENT.message)
+    expect(blank).not.toContain('class="brand"')
+    expect(blank).not.toContain('Expected back')
+    expect(blank).toContain('<title>We’re getting things ready</title>')
+    const trimmed = renderPage({ heading: '  Back soon  ', brand: ' Example ', message: '  Hello  ', backAround: ' Monday ' })
+    expect(trimmed).toContain('<h1>Back soon</h1>')
+    expect(trimmed).toContain('<p class="brand">Example</p>')
+    expect(trimmed).toContain('<title>Example: Back soon</title>')
+    expect(trimmed).toContain('<p>Hello</p>')
+    expect(trimmed).toContain('Expected back: Monday</p>')
+  })
+
+  it('starts a paragraph at each blank line, whatever the line endings', () => {
+    for (const sep of ['\n\n', '\r\n\r\n', '\n  \n', '\n\n\n\n']) {
+      const html = renderPage({ message: `One${sep}Two${sep}Three` })
+      expect(html).toContain('<p>One</p>')
+      expect(html).toContain('<p>Two</p>')
+      expect(html).toContain('<p>Three</p>')
+    }
+    // A single line break stays inside one paragraph.
+    expect(renderPage({ message: 'One\nTwo' })).toContain('<p>One\nTwo</p>')
+  })
+
+  it('escapes the language, the title and every quote, so nothing breaks out of an attribute or a tag', () => {
+    const html = renderPage({ lang: 'en"><script>x</script>', brand: '<b>B</b>', heading: `Tom's "page"` })
+    expect(html).toContain('lang="en&quot;&gt;&lt;script&gt;x&lt;/script&gt;"')
+    expect(html).toContain('<title>&lt;b&gt;B&lt;/b&gt;: Tom&#39;s &quot;page&quot;</title>')
+    expect(html).not.toMatch(/<script/i)
+    expect(html).not.toMatch(/\son[a-z]+=/i)
+    expect(renderPage({ lang: 'de' })).toContain('<html lang="de">')
+    expect(renderPage({ lang: '' })).toContain('<html lang="en">')
+  })
+
+  it('accepts hex, named and rgb colours in both schemes, and refuses everything else', () => {
+    const ok = ['#fff', '#ffffff', '#ffffffff', 'red', 'RebeccaPurple', 'rgb(1, 2, 3)', 'rgba(0,0,0,.5)', 'rgb(10% 20% 30%)']
+    for (const c of ok) {
+      expect(renderPage({}, { light: { background: c } })).toContain(`--bg: ${c};`)
+      expect(renderPage({}, { dark: { accent: c } })).toContain(`--accent: ${c}`)
+    }
+    const bad = ['#ff', '#fffffffff', 'url(x)', 'hsl(0,0%,0%)', 'red; color: blue', 'expression(1)', 'var(--x)', 'calc(1px)', 'rgb(1,2,3);x', '']
+    for (const c of bad) {
+      const html = renderPage({}, { light: { text: c }, dark: { muted: c } })
+      expect(html).not.toContain(c === '' ? '--ink: ;' : c)
+      expect(html).toContain('--ink: #2e1d1a')
+      expect(html).toContain('--muted: #c9b5ae')
+    }
+  })
+
+  it('changes only the colour it is given, in the scheme it is given', () => {
+    const html = renderPage({}, { light: { accent: 'green' } })
+    expect(html).toContain('--accent: green')
+    expect(html).toContain('--accent: #e9a25e') // dark scheme untouched
+    expect(html).toContain('--bg: #fbf7f4')
+  })
+
+  it('is one small document with light and dark colours, no scripts and a no-archive hint', () => {
+    const html = renderPage({ brand: 'B', heading: 'H', message: 'M', backAround: 'Soon' })
+    expect(html.startsWith('<!DOCTYPE html>')).toBe(true)
+    expect(html).toContain('prefers-color-scheme: dark')
+    expect(html).toContain('name="robots" content="noarchive"')
+    expect(html).toContain('name="viewport"')
+    expect(html).not.toMatch(/<script|<link|<img|<iframe|src=|href=/i)
+    expect(html.length).toBeLessThan(5000)
+  })
+})
+
+describe('the global and plugin: more cases (test audit 2026-12-20)', () => {
+  it('has the four fields it promises, with their limits, and the switch starts off', () => {
+    const g = maintenanceGlobal()
+    const fields = g.fields as { name: string; type: string; maxLength?: number; defaultValue?: unknown }[]
+    expect(fields.map((f) => [f.name, f.type, f.maxLength])).toEqual([
+      ['enabled', 'checkbox', undefined],
+      ['heading', 'text', 120],
+      ['message', 'textarea', 1000],
+      ['backAround', 'text', 80],
+    ])
+    expect(fields[0]!.defaultValue).toBe(false)
+  })
+
+  it('uses slug maintenance and group Settings unless told otherwise', () => {
+    expect(DEFAULT_SLUG).toBe('maintenance')
+    const g = maintenanceGlobal()
+    expect(g.slug).toBe('maintenance')
+    expect(g.admin?.group).toBe('Settings')
+    const own = maintenanceGlobal({ slug: 'closed', group: 'Site' })
+    expect(own.slug).toBe('closed')
+    expect(own.admin?.group).toBe('Site')
+    expect(maintenance({ slug: 'closed' })({ globals: [{ slug: 'maintenance', fields: [] }] } as never).globals!.map((x) => x.slug)).toEqual(['maintenance', 'closed'])
+  })
+
+  it('keeps the site’s other globals and config, and leaves its input alone', () => {
+    const input = { globals: [{ slug: 'footer', fields: [] }], custom: { keep: 1 } } as never
+    const out = maintenance()(input)
+    expect(out.globals!.map((g) => g.slug)).toEqual(['footer', 'maintenance'])
+    expect(out.custom).toEqual({ keep: 1 })
+    expect((input as { globals: unknown[] }).globals).toHaveLength(1)
+    expect(maintenance()({} as never).globals!.map((g) => g.slug)).toEqual(['maintenance'])
+  })
+
+  it('names a taken slug in the error', () => {
+    expect(() => maintenance({ slug: 'footer' })({ globals: [{ slug: 'footer', fields: [] }] } as never)).toThrow(/"footer" already exists/)
+  })
+
+  it('refuses a user with no collection, a payload with no admin user, and an admin user that is not text', () => {
+    const run = (user: unknown, payload: unknown) => adminUsersOnly({ req: { user, payload } } as never)
+    expect(run({ collection: 'users' }, { config: { admin: { user: 'users' } } })).toBe(true)
+    expect(run({ collection: 'users' }, undefined)).toBe(false)
+    expect(run({ collection: 'users' }, {})).toBe(false)
+    expect(run({ collection: 'users' }, { config: {} })).toBe(false)
+    expect(run({ collection: 'users' }, { config: { admin: { user: '' } } })).toBe(false)
+    expect(run({ collection: '' }, { config: { admin: { user: '' } } })).toBe(false)
+    expect(run({ collection: 7 }, { config: { admin: { user: 7 } } })).toBe(false)
+    expect(run({ collection: 'users' }, { config: { admin: { user: ['users'] } } })).toBe(false)
+    expect(run(undefined, { config: { admin: { user: 'users' } } })).toBe(false)
+  })
+})
+
+describe('the gate: paths, options and cookies (test audit 2026-12-20)', () => {
+  const on = () => reader({ enabled: true })
+  const closed = async (gate: ReturnType<typeof maintenanceGate>, path: string, init?: Parameters<typeof req>[1]) => (await gate(req(path, init)))?.status ?? null
+
+  it('opens a path only when it is the open path or sits under it, never when it only starts with the same letters', async () => {
+    const gate = maintenanceGate({ read: on(), env: {}, openPaths: ['/healthz', '/static'] })
+    for (const path of ['/admin', '/admin/', '/admin/x', '/api', '/api/x', '/healthz', '/healthz/live', '/static/a.css']) expect(await closed(gate, path)).toBeNull()
+    for (const path of ['/administrator', '/admin-tools', '/apiary', '/api2', '/healthzz', '/staticfile', '/en/admin', '/']) expect(await closed(gate, path)).toBe(503)
+  })
+
+  it('takes custom admin and API routes, with or without a trailing slash', async () => {
+    const gate = maintenanceGate({ read: on(), env: {}, adminRoute: '/cms/', apiRoute: '/rest/' })
+    for (const path of ['/cms', '/cms/pages', '/rest', '/rest/globals/maintenance']) expect(await closed(gate, path)).toBeNull()
+    for (const path of ['/admin', '/api', '/api/users']) expect(await closed(gate, path)).toBe(503)
+  })
+
+  it('ignores the query string when it decides whether a path is open', async () => {
+    const gate = maintenanceGate({ read: on(), env: {} })
+    expect(await closed(gate, '/admin?next=/about')).toBeNull()
+    expect(await closed(gate, '/about?x=/admin')).toBe(503)
+    expect(await closed(gate, '/about#/admin')).toBe(503)
+  })
+
+  it('closes every method but HEAD with a body, and HEAD without one', async () => {
+    const gate = maintenanceGate({ read: on(), env: {} })
+    for (const method of ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS']) {
+      const res = (await gate(req('/about', { method })))!
+      expect(res.status).toBe(503)
+      expect(await res.text()).toContain('<h1>')
+    }
+    const head = (await gate(req('/about', { method: 'HEAD' })))!
+    expect(head.status).toBe(503)
+    expect(await head.text()).toBe('')
+    expect(head.headers.get('content-type')).toBe('text/html; charset=utf-8')
+    // A request with no method is treated as GET.
+    expect((await gate({ url: `${ORIGIN}/about` }))!.status).toBe(503)
+  })
+
+  it('sends the Retry-After it was told, and 3600 otherwise', async () => {
+    expect((await maintenanceGate({ read: on(), env: {}, retryAfterSeconds: 120 })(req('/')))!.headers.get('retry-after')).toBe('120')
+    expect((await maintenanceGate({ read: on(), env: {} })(req('/')))!.headers.get('retry-after')).toBe('3600')
+  })
+
+  it('passes the brand, language, theme and the admin’s words to the page', async () => {
+    const read = reader({ enabled: true, heading: 'Down', message: 'Back later.', backAround: 'Friday' })
+    const html = await (await maintenanceGate({ read, env: {}, brand: 'Example', lang: 'fr', theme: { light: { accent: 'teal' } } })(req('/')))!.text()
+    expect(html).toContain('<html lang="fr">')
+    expect(html).toContain('<title>Example: Down</title>')
+    expect(html).toContain('<p>Back later.</p>')
+    expect(html).toContain('Expected back: Friday')
+    expect(html).toContain('--accent: teal')
+  })
+
+  it('treats a cookie as signed in only when it has the right name and a value', async () => {
+    const gate = maintenanceGate({ read: on(), env: {} })
+    expect(await closed(gate, '/', { cookie: 'payload-token=abc' })).toBeNull()
+    expect(await closed(gate, '/', { cookie: 'x=1;  payload-token=a=b=c ; y=2' })).toBeNull()
+    expect(await closed(gate, '/', { cookie: 'payload-token==x' })).toBeNull() // the value is everything after the first =
+    expect(await closed(gate, '/', { cookie: 'payload-token=' })).toBe(503)
+    expect(await closed(gate, '/', { cookie: 'xpayload-token=abc' })).toBe(503)
+    expect(await closed(gate, '/', { cookie: 'payload-token-2=abc' })).toBe(503)
+    expect(await closed(gate, '/', { cookie: '' })).toBe(503)
+    expect(await closed(gate, '/')).toBe(503)
+    const own = maintenanceGate({ read: on(), env: {}, bypassCookie: 'session' })
+    expect(await closed(own, '/', { cookie: 'session=1' })).toBeNull()
+    expect(await closed(own, '/', { cookie: 'payload-token=abc' })).toBe(503)
+  })
+
+  it('reads the cookie from a framework’s cookie jar when the request has one, ahead of the header', async () => {
+    const gate = maintenanceGate({ read: on(), env: {} })
+    const jar = (value: string | undefined) => ({ get: (name: string) => (name === 'payload-token' && value !== undefined ? { value } : undefined) })
+    expect((await gate({ url: `${ORIGIN}/`, cookies: jar('abc') }))).toBeNull()
+    expect((await gate({ url: `${ORIGIN}/`, cookies: jar(undefined) }))!.status).toBe(503)
+    expect((await gate({ url: `${ORIGIN}/`, cookies: jar(undefined), headers: new Headers({ cookie: 'payload-token=abc' }) }))).toBeNull()
+  })
+
+  it('does not reuse a read when the cache time is zero, and reads the switch again each time', async () => {
+    const read = reader({ enabled: true })
+    const gate = maintenanceGate({ read, env: {}, cacheSeconds: 0 })
+    await gate(req('/'))
+    await gate(req('/'))
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  it('hands a custom reader the configured address, or an empty string when there is none', async () => {
+    const read = reader({ enabled: false })
+    await maintenanceGate({ read, env: {}, origin: 'https://www.example.com/' })(req('/'))
+    expect(read).toHaveBeenCalledWith('https://www.example.com')
+    const none = reader({ enabled: false })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await maintenanceGate({ read: none, env: {} })(req('/'))
+    expect(none).toHaveBeenCalledWith('')
+    vi.restoreAllMocks()
+  })
+
+  it('an environment value that is not clear leaves the decision to the admin switch', async () => {
+    for (const value of ['maybe', '', 'ON?', 'enabled']) {
+      expect(await closed(maintenanceGate({ read: reader({ enabled: false }), env: { SITE_MAINTENANCE: value } }), '/')).toBeNull()
+      expect(await closed(maintenanceGate({ read: on(), env: { SITE_MAINTENANCE: value } }), '/')).toBe(503)
+    }
+  })
+
+  it('reads another environment variable when told, and ignores the default one', async () => {
+    const gate = maintenanceGate({ read: reader({ enabled: false }), env: { SITE_MAINTENANCE: 'on', CLOSE_SITE: 'off' }, envVar: 'CLOSE_SITE' })
+    expect(await closed(gate, '/')).toBeNull()
+    const forced = maintenanceGate({ read: reader({ enabled: false }), env: { SITE_MAINTENANCE: 'off', CLOSE_SITE: 'on' }, envVar: 'CLOSE_SITE' })
+    expect(await closed(forced, '/')).toBe(503)
+  })
+
+  it('a forced-off environment beats a signed-out visitor and the switch, and never reads the switch', async () => {
+    const read = on()
+    const gate = maintenanceGate({ read, env: { SITE_MAINTENANCE: 'off' } })
+    expect(await closed(gate, '/')).toBeNull()
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  it('asks the REST API for the slug it was given, safely encoded', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({ enabled: false }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      await maintenanceGate({ origin: ORIGIN, env: {}, slug: 'closed down', apiRoute: '/rest' })(req('/'))
+      expect(fetchMock.mock.calls[0]![0]).toBe(`${ORIGIN}/rest/globals/closed%20down?depth=0`)
+      expect((fetchMock.mock.calls[0]![1]!.headers as Record<string, string>)['x-vercel-protection-bypass']).toBeUndefined()
+      expect(fetchMock.mock.calls[0]![1]).toMatchObject({ cache: 'no-store', redirect: 'manual' })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('treats a non-OK answer as an unreadable switch: the site stays open', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('nope', { status: 500 })))
+    try {
+      expect(await closed(maintenanceGate({ origin: ORIGIN, env: {} }), '/')).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+    }
   })
 })

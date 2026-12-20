@@ -2,6 +2,13 @@
 
 Newest first.
 
+## 2026-12-20: the page, the global, and the gate's paths, options and cookies
+
+- No change in `src/`. 26 tests added to `test/maintenance.test.ts` (25 before, 51 after, `npx vitest run`; typecheck clean). Run in the cloud, not on the owner's Mac, because no device was linked.
+- Now covered: blank and trimmed page fields and defaults; paragraph breaks under any line ending; escaping of the language, title and quotes; which colour forms are accepted and which refused, in both schemes; the global's four fields and limits, slug and group, and the plugin keeping the site's other globals; `adminUsersOnly` with odd users and configs; and, in the gate, open paths matching only an exact path or one beneath it (`/administrator` and `/apiary` stay closed), custom admin and API routes, the query string, every method, HEAD without a body, `Retry-After`, the brand, language and theme, the cookie rules (name, value, a value holding `=`, a cookie jar), a cache time of zero, what a custom reader is handed, unclear and renamed environment variables, forced-off never reading the switch, the REST address with an encoded slug, and a non-OK answer leaving the site open.
+- Mutation checks in copies: ten changes (a loose path prefix, a fixed `Retry-After`, an empty cookie counting, a cookie value cut at `=`, a body on HEAD, a quote left unescaped, paragraphs split on a bare double newline, the language default, the heading limit, an empty admin collection counting) each fail a new test. One survived at first (the cookie value cut at `=`) and got its own assertion. The source was restored exact.
+- Found no bugs. Still open: a real Next.js proxy.
+
 ## 2026-12-13: 14-day check
 
 Suite: 24 tests before, 25 after (`npx vitest run`), and the typecheck passes.
